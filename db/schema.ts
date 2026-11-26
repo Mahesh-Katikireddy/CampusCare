@@ -1,0 +1,5 @@
+import {sqliteTable,integer,text} from 'drizzle-orm/sqlite-core';
+export const users=sqliteTable('users',{id:integer('id').primaryKey({autoIncrement:true}),name:text('name').notNull(),email:text('email').notNull().unique(),role:text('role').notNull(),password:text('password').notNull(),specialty:text('specialty'),available:integer('available').notNull().default(1)});
+export const sessions=sqliteTable('sessions',{hash:text('hash').primaryKey(),userId:integer('user_id').notNull().references(()=>users.id),expiresAt:text('expires_at').notNull()});
+export const tickets=sqliteTable('tickets',{id:integer('id').primaryKey({autoIncrement:true}),reporterId:integer('reporter_id').notNull().references(()=>users.id),technicianId:integer('technician_id').references(()=>users.id),category:text('category').notNull(),status:text('status').notNull(),version:integer('version').notNull().default(0),record:text('record').notNull()});
+export const limits=sqliteTable('auth_limits',{key:text('key').primaryKey(),count:integer('count').notNull(),expires:integer('expires').notNull()});

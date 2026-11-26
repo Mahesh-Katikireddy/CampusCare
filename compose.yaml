@@ -1,0 +1,88 @@
+services:
+  directory-db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: campus_directory
+      MYSQL_USER: campus
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes: [directory-data:/var/lib/mysql]
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h localhost -u campus -D campus_directory -e "SELECT 1"']
+      interval: 10s
+      timeout: 5s
+      retries: 20
+  ticket-db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: campus_ticket
+      MYSQL_USER: campus
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes: [ticket-data:/var/lib/mysql]
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h localhost -u campus -D campus_ticket -e "SELECT 1"']
+      interval: 10s
+      timeout: 5s
+      retries: 20
+  directory:
+    build:
+      context: ./backend
+      args: {SERVICE: directory-service}
+    environment:
+      DB_URL: jdbc:mysql://directory-db:3306/campus_directory
+      ADMIN_1_PASSWORD: ${ADMIN_1_PASSWORD:?Set ADMIN_1_PASSWORD in .env}
+      ADMIN_2_PASSWORD: ${ADMIN_2_PASSWORD:?Set ADMIN_2_PASSWORD in .env}
+      SERVICE_KEY: ${SERVICE_KEY:?Set SERVICE_KEY in .env}
+      DB_USER: campus
+      DB_PASSWORD: ${DB_PASSWORD}
+    depends_on:
+      directory-db: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, 'wget -q -O - http://localhost:8081/actuator/health | grep -q UP']
+      interval: 10s
+      timeout: 5s
+      retries: 20
+  ticket:
+    build:
+      context: ./backend
+      args: {SERVICE: ticket-service}
+    environment:
+      DB_URL: jdbc:mysql://ticket-db:3306/campus_ticket
+      SERVICE_KEY: ${SERVICE_KEY:?Set SERVICE_KEY in .env}
+      DB_USER: campus
+      DB_PASSWORD: ${DB_PASSWORD}
+      DIRECTORY_URL: http://directory:8081
+    depends_on:
+      ticket-db: {condition: service_healthy}
+      directory: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, 'wget -q -O - http://localhost:8082/actuator/health | grep -q UP']
+      interval: 10s
+      timeout: 5s
+      retries: 20
+  report:
+    build:
+      context: ./backend
+      args: {SERVICE: report-service}
+    environment:
+      TICKET_URL: http://ticket:8082
+      DIRECTORY_URL: http://directory:8081
+      SERVICE_KEY: ${SERVICE_KEY:?Set SERVICE_KEY in .env}
+    depends_on:
+      ticket: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, 'wget -q -O - http://localhost:8083/actuator/health | grep -q UP']
+      interval: 10s
+      timeout: 5s
+      retries: 20
+  web:
+    build: .
+    ports: [127.0.0.1:8080:80]
+    depends_on:
+      directory: {condition: service_healthy}
+      ticket: {condition: service_healthy}
+      report: {condition: service_healthy}
+volumes:
+  directory-data:
+  ticket-data:

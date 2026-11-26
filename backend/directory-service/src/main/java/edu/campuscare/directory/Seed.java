@@ -1,0 +1,11 @@
+package edu.campuscare.directory;
+import org.springframework.boot.CommandLineRunner;import org.springframework.context.annotation.*;import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+@Configuration @ConditionalOnProperty(name="campus.seed",havingValue="true") class Seed {
+ @Bean CommandLineRunner initializeDirectory(CampusUserRepository u,AssetRepository a,TechnicianRepository t,AuthService auth,@org.springframework.beans.factory.annotation.Value("${campus.demo-password:Campus@123}") String password){return args->{
+ if(u.count()==0){String[][] rows={{"Niharika Kadiyam","niharika@campus.edu","ADMIN"},{"Mahesh Kumar","mahesh@campus.edu","STUDENT"},{"Sai Kumar","sai@campus.edu","STAFF"}};for(var r:rows){var x=new CampusUser();x.name=r[0];x.email=r[1];x.role=r[2];u.save(x);}}
+ if(a.count()==0){String[][] rows={{"Main distribution panel","Academic Block A","Ground floor · Electrical room","Electrical","5"},{"Water supply system","Hostel Block B","Second floor · East wing","Plumbing","4"},{"Campus network switch","Central Library","First floor · Server room","IT & Network","5"},{"Classroom furniture","Academic Block C","Room 204","Civil","2"},{"Common area","Student Centre","Cafeteria","Housekeeping","3"},{"Lab air conditioner","Computer Science Block","Lab 03","Electrical","3"}};for(var r:rows){var x=new Asset();x.name=r[0];x.building=r[1];x.location=r[2];x.category=r[3];x.importance=Integer.parseInt(r[4]);a.save(x);}}
+ if(t.count()==0){String[][] rows={{"Rajesh Kumar","rajesh@campus.edu","Electrical"},{"Anil Reddy","anil@campus.edu","Plumbing"},{"Priya Sharma","priya@campus.edu","IT & Network"},{"Suresh Babu","suresh@campus.edu","Civil"},{"Lakshmi Devi","lakshmi@campus.edu","Housekeeping"}};for(var r:rows){var x=new Technician();x.name=r[0];x.email=r[1];x.specialty=r[2];x.available=true;t.save(x);}}
+ for(var user:u.findAll()){if(user.passwordHash==null){user.passwordHash=auth.encodePassword(password);u.save(user);}}
+ for(var tech:t.findAll()){if(!u.existsByEmail(tech.email)){var user=new CampusUser();user.name=tech.name;user.email=tech.email;user.role="TECHNICIAN";user.technicianId=tech.id;user.passwordHash=auth.encodePassword(password);u.save(user);}}
+ };}
+}

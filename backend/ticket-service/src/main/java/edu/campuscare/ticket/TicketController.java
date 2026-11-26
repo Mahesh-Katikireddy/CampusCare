@@ -1,0 +1,10 @@
+package edu.campuscare.ticket;
+import java.util.*;import jakarta.validation.Valid;import jakarta.servlet.http.HttpServletRequest;import org.springframework.web.bind.annotation.*;import org.springframework.http.HttpStatus;import org.springframework.web.server.ResponseStatusException;
+@RestController @RequestMapping("/api/tickets") class TicketController {
+ private final TicketRepository repo;private final TicketService service;TicketController(TicketRepository r,TicketService s){repo=r;service=s;}
+ @GetMapping List<Ticket> all(HttpServletRequest r){var actor=r.getAttribute("internal")!=null?null:SessionAccess.actor(r);return repo.findAll().stream().filter(t->actor==null||SessionAccess.canRead(actor,t.reporterId,t.technicianId)).sorted(Comparator.comparingInt((Ticket t)->t.score).reversed().thenComparing(t->t.createdAt,Comparator.reverseOrder())).toList();}
+ @GetMapping("/{id}") Ticket get(@PathVariable Long id,HttpServletRequest r){var t=service.get(id);if(r.getAttribute("internal")==null&&!SessionAccess.canRead(SessionAccess.actor(r),t.reporterId,t.technicianId))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"This request is not assigned to you or reported by you");return t;}
+ @PostMapping @ResponseStatus(HttpStatus.CREATED) Ticket create(@Valid @RequestBody TicketService.Create c,HttpServletRequest r){var a=SessionAccess.actor(r);if(!Set.of("STUDENT","STAFF","ADMIN").contains(a.role()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Technicians cannot create service requests");return service.create(new TicketService.Create(c.title(),c.description(),c.assetId(),a.id(),c.severity(),c.affectedUsers(),c.location(),c.category(),c.importance()));}
+ @PatchMapping("/{id}") Ticket update(@PathVariable Long id,@Valid @RequestBody TicketService.Update c,HttpServletRequest r){return service.update(id,c,SessionAccess.actor(r));}
+ @PostMapping("/{id}/verify") Ticket verify(@PathVariable Long id,@Valid @RequestBody TicketService.Verification v,HttpServletRequest r){return service.verify(id,v,SessionAccess.actor(r));}
+}

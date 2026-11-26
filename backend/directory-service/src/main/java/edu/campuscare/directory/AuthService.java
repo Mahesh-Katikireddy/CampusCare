@@ -1,0 +1,22 @@
+package edu.campuscare.directory;
+import java.util.*;import java.time.*;import java.security.*;import java.nio.charset.StandardCharsets;import org.springframework.stereotype.Service;import org.springframework.transaction.annotation.Transactional;import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;import org.springframework.http.HttpStatus;import org.springframework.web.server.ResponseStatusException;import jakarta.servlet.http.HttpServletRequest;import jakarta.validation.constraints.*;
+@Service class AuthService {
+ record Actor(Long id,String name,String email,String role,Long technicianId){}
+ record Credentials(@NotBlank @Email String email,@NotBlank @Size(min=8,max=64) String password){}
+ record Register(@NotBlank @Size(max=140) String name,@NotBlank @Email @Size(max=160) String email,@NotBlank @Size(min=8,max=64) String password,@NotBlank @Pattern(regexp="STUDENT|STAFF|TECHNICIAN") String role,@Pattern(regexp="Electrical|Plumbing|IT & Network|Civil|Housekeeping") String specialty){}
+ record Login(Actor user,String token,Instant expiresAt){}
+ private final BCryptPasswordEncoder encoder=new BCryptPasswordEncoder(12);private final CampusUserRepository users;private final TechnicianRepository techs;private final LoginSessionRepository sessions;
+ AuthService(CampusUserRepository u,TechnicianRepository t,LoginSessionRepository s){users=u;techs=t;sessions=s;}
+ public String encodePassword(String password){return encoder.encode(password);}
+ static ResponseStatusException denied(String m){return new ResponseStatusException(HttpStatus.UNAUTHORIZED,m);}
+ static Actor actor(CampusUser u){return new Actor(u.id,u.name,u.email,u.role,u.technicianId);}
+ static String hash(String value){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);}}
+ static String bearer(HttpServletRequest request){String h=request.getHeader("Authorization");if(h==null||!h.startsWith("Bearer "))throw denied("Please sign in");return h.substring(7);}
+ Actor current(HttpServletRequest r){var s=sessions.findById(hash(bearer(r))).filter(x->x.expiresAt.isAfter(Instant.now())).orElseThrow(()->denied("Session expired. Please sign in again."));return users.findById(s.userId).map(AuthService::actor).orElseThrow(()->denied("Account unavailable"));}
+ @Transactional public Login register(Register c){String email=c.email().trim().toLowerCase(Locale.ROOT);if(java.util.Set.of("niharikakadiyam1@gmail.com","katikireddymahesh2@gmail.com").contains(email))throw new ResponseStatusException(HttpStatus.CONFLICT,"This email is reserved for an administrator");if(users.existsByEmail(email))throw new ResponseStatusException(HttpStatus.CONFLICT,"This email is already registered");if(c.password().getBytes(StandardCharsets.UTF_8).length>72)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Password must be at most 72 UTF-8 bytes");var u=new CampusUser();u.name=c.name().trim();u.email=email;u.role=c.role();u.passwordHash=encoder.encode(c.password());if("TECHNICIAN".equals(c.role())){if(c.specialty()==null||c.specialty().isBlank())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Choose a service specialty");var t=new Technician();t.name=u.name;t.email=u.email;t.specialty=c.specialty();t.available=true;u.technicianId=techs.save(t).id;}return loginFor(users.save(u));}
+ Login login(Credentials c){var u=users.findByEmail(c.email().trim().toLowerCase(Locale.ROOT));if(u.isEmpty()||u.get().passwordHash==null||c.password().getBytes(StandardCharsets.UTF_8).length>72||!encoder.matches(c.password(),u.get().passwordHash))throw denied("Email or password is incorrect");return loginFor(u.get());}
+ private Login loginFor(CampusUser u){byte[] bytes=new byte[32];new SecureRandom().nextBytes(bytes);String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);var s=new LoginSession();s.tokenHash=hash(token);s.userId=u.id;s.expiresAt=Instant.now().plus(Duration.ofHours(8));sessions.save(s);return new Login(actor(u),token,s.expiresAt);}
+ void logout(HttpServletRequest r){sessions.deleteById(hash(bearer(r)));}
+ static Actor require(HttpServletRequest r){var a=(Actor)r.getAttribute("actor");if(a==null)throw denied("Please sign in");return a;}
+ static void admin(HttpServletRequest r){if(!"ADMIN".equals(require(r).role()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Administrator access required");}
+}
